@@ -174,7 +174,8 @@ struct M2m100 {
 
 impl M2m100 {
     fn load(snapshot: &Path) -> Result<Self> {
-        let sp = SentencePieceProcessor::open(snapshot.join("sentencepiece.bpe.model"))?;
+        // sentencepiece-sys builds without UNICODE on Windows, so open() returns Not found on non-ASCII paths
+        let sp = SentencePieceProcessor::from_serialized_proto(&std::fs::read(snapshot.join("sentencepiece.bpe.model"))?)?;
         let vocab: serde_json::Map<String, serde_json::Value> =
             serde_json::from_slice(&std::fs::read(snapshot.join("vocab.json"))?)?;
         let mut encoder = HashMap::new();
