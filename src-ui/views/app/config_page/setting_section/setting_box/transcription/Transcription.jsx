@@ -219,28 +219,48 @@ const separateSpeakerAtom = atom(null);
 
 const TranscriptionEngine_Container = () => {
     const { t } = useI18n();
-    const { currentMicTranscriptionEngine, currentSpeakerTranscriptionEngine, setSelectedTranscriptionEngine } = useTranscription();
+    const {
+        currentMicTranscriptionEngine,
+        currentSpeakerTranscriptionEngine,
+        currentSelectableTranscriptionEngines,
+        setSelectedTranscriptionEngine,
+    } = useTranscription();
     const [chosen, setChosen] = useAtom(separateSpeakerAtom);
+    const [setup, setSetup] = useState(null);
+    useEffect(() => {
+        if (setup && currentSelectableTranscriptionEngines.data.includes(setup)) setSetup(null);
+    }, [setup, currentSelectableTranscriptionEngines.data]);
     const mic = currentMicTranscriptionEngine.data;
     const speaker = currentSpeakerTranscriptionEngine.data;
     const separate = chosen ?? (Boolean(mic) && Boolean(speaker) && mic !== speaker);
     const local = mic === "Whisper" || speaker === "Whisper";
     const hints = local || mic === "Deepgram" || speaker === "Deepgram";
     const prefix = "config_page.transcription.separate_speaker_engine";
+    const name = id => t(`config_page.transcription.select_transcription_engine.engines.${id}`);
     const toggle = () => {
         // back to one engine: the speaker takes the microphone's
         if (separate && mic !== speaker) setSelectedTranscriptionEngine(mic);
         setChosen(!separate);
     };
+    const activeIds = [];
+    for (const id of [setup, mic, separate ? speaker : null]) {
+        if (id && !activeIds.includes(id) && transcriptionApis.some(api => api.id === id)) {
+            activeIds.push(id);
+        }
+    }
+    const activeConnections = activeIds.map(id => transcriptionApis.find(api => api.id === id));
 
     return (
         <div>
             <SectionLabelComponent label={t("config_page.transcription.section_label_transcription_engines")} />
             <TranscriptionRoutes_Box />
-            <TranscriptionEngine_Box side={separate ? "mic" : "both"} />
+            <TranscriptionEngine_Box side={separate ? "mic" : "both"} setup={setup} setSetup={setSetup} />
             <SwitchBoxContainer setting_id="separate_speaker_engine" label={t(`${prefix}.label`)} desc={t(`${prefix}.desc`)}
                 variable={{ data: separate, state: "ok" }} toggleFunction={toggle} />
-            {separate && <TranscriptionEngine_Box side="speaker" />}
+            {separate && <TranscriptionEngine_Box side="speaker" setup={setup} setSetup={setSetup} />}
+            {activeConnections.map(provider => (
+                <SpeechConnection key={provider.id} provider={provider} label={name(provider.id)} />
+            ))}
             {local && (
                 <>
                     <LocalModel_Box />
@@ -260,19 +280,14 @@ const TranscriptionEngine_Container = () => {
 };
 
 // The engine cards of one side, or of both ("both": the cards set the two sides at once)
-const TranscriptionEngine_Box = ({ side }) => {
+const TranscriptionEngine_Box = ({ side, setup, setSetup }) => {
     const { t } = useI18n();
     const tr = useTranscription();
     const { currentSelectableTranscriptionEngines } = tr;
     const current = side === "speaker" ? tr.currentSpeakerTranscriptionEngine : tr.currentMicTranscriptionEngine;
     const set = { both: tr.setSelectedTranscriptionEngine, mic: tr.setMicTranscriptionEngine, speaker: tr.setSpeakerTranscriptionEngine }[side];
-    const [setup, setSetup] = useState(null);
-    useEffect(() => {
-        if (setup && currentSelectableTranscriptionEngines.data.includes(setup)) setSetup(null);
-    }, [setup, currentSelectableTranscriptionEngines.data]);
     const ids = ["Google", "Whisper", ...transcriptionApis.map(api => api.id)];
     const name = id => t(`config_page.transcription.select_transcription_engine.engines.${id}`);
-    const active = transcriptionApis.find(api => api.id === (setup ?? current.data));
     const label = side === "both" ? t("config_page.transcription.select_transcription_engine.label")
         : t("config_page.transcription.select_transcription_engine.side_label", { side: t(`config_page.transcription.select_transcription_engine.sides.${side}`) });
     const settingId = side === "speaker" ? "speaker_transcription_engine" : "select_transcription_engine";
@@ -292,7 +307,6 @@ const TranscriptionEngine_Box = ({ side }) => {
                             aria-label={t("config_page.transcription.select_transcription_engine.connection", { engine: name(id) })}
                             onClick={() => setSetup(setup === id ? null : id)}>{t("config_page.transcription.select_transcription_engine.setup")}</button> };
                 })} />
-            {active && <SpeechConnection key={active.id} provider={active} label={name(active.id)} />}
         </div>
     );
 };
