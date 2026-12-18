@@ -488,13 +488,16 @@ fn a_locked_log_is_not_grabbed_but_the_other_is() {
     r.w.sizes[small].settings.locked = true;
     r.hand(RIGHT, aiming(HAND_AT, at(-0.5)));
     r.frame(0);
+    assert!(!r.shown("VRCT_pointer_dot"));
     r.buttons(RIGHT, GRIP);
     r.frame(20);
     assert_eq!(r.grabbed(), None);
+    assert!(!r.shown("VRCT_pointer_dot"));
     r.buttons(RIGHT, 0);
     r.frame(20);
     r.hand(RIGHT, aiming(HAND_AT, at(0.5)));
     r.frame(0);
+    assert!(r.shown("VRCT_pointer_dot"));
     r.buttons(RIGHT, GRIP);
     r.frame(20);
     assert_eq!(r.grabbed(), Some(large));
@@ -526,7 +529,7 @@ fn a_lock_command_reaches_the_running_overlay() {
 }
 
 #[test]
-fn a_grip_wakes_a_faded_log() {
+fn a_faded_log_is_not_pointed_at_nor_grabbed() {
     let mut r = room_log();
     let i = r.index("small");
     r.w.sizes[i].settings.fadeout_duration = 1.0;
@@ -536,10 +539,12 @@ fn a_grip_wakes_a_faded_log() {
     let alpha = |r: &Rig| r.steam.0.borrow().overlays[r.run.handles[i] as usize - 1].alpha;
     assert_eq!(alpha(&r), 0.0);
     r.hand(RIGHT, aiming(HAND_AT, LOG_AT));
-    r.buttons(RIGHT, GRIP);
     r.frame(0);
-    assert_eq!(r.grabbed(), Some(i));
-    assert_eq!(alpha(&r), 1.0);
+    assert!(!r.shown("VRCT_pointer_dot"));
+    r.buttons(RIGHT, GRIP);
+    r.frame(20);
+    assert_eq!(r.grabbed(), None);
+    assert_eq!(alpha(&r), 0.0);
 }
 
 // The VR UI: the log window fixed in the room, the launcher on the left wrist, the VR view

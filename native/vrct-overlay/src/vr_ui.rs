@@ -323,12 +323,15 @@ impl Run<'_> {
         local[0].abs() <= width_m / 2.0 + 0.001 && local[1].abs() <= height_m / 2.0 + 0.001
     }
 
-    /// pointingOverlay: the nearest overlay the laser hits (faded ones too, so a grip wakes them),
+    /// pointingOverlay: the nearest overlay the laser hits (skipping locked or faded-out log overlays),
     /// not on clear parts nor outside a region
     fn pointing_overlay(&self, w: &Worker, ray: &Mat4) -> Option<(usize, Hit)> {
         let mut best: Option<(usize, Hit)> = None;
         for (i, size) in w.sizes.iter().enumerate() {
             if size.settings.opacity <= 0.0 || size.region.is_some_and(|r| self.hidden.contains(&r)) {
+                continue;
+            }
+            if size.region.is_none() && (size.settings.locked || !self.is_visible(w, i)) {
                 continue;
             }
             if size.region == Some(Region::Launcher) && !self.launcher_interactive {
@@ -830,7 +833,7 @@ impl Run<'_> {
                 continue;
             }
             let (Some(overlay_pose), Some(ray)) = (self.overlay_world_pose(w, index), hand_pose) else { continue };
-            // a grip wakes a faded one
+            // restore opacity when grabbing a fading overlay
             self.wake(w, index);
             self.grabbing = Some(Grab { index, hand, hand_to_overlay: pose::mul(&pose::inverse(&ray), &overlay_pose) });
             let head = self.pose_of(HMD);
