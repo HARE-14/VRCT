@@ -279,6 +279,23 @@ pub const TRANSCRIPTION_MODEL_KEYWORDS: [&str; 2] = ["whisper", "transcribe"];
 // ---- Deepgram -----------------------------------------------------------------------------
 
 const DEEPGRAM_BASE_URL: &str = "https://api.deepgram.com/v1";
+const DEEPGRAM_MAX_KEYTERMS: usize = 100;
+
+fn deepgram_keyterms<'a>(model: &str, hint_words: &[&'a str]) -> Vec<&'a str> {
+    if !model.to_ascii_lowercase().starts_with("nova-3") {
+        return vec![];
+    }
+    let mut terms = vec![];
+    for word in hint_words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()) {
+        if !terms.contains(&word) {
+            terms.push(word);
+            if terms.len() == DEEPGRAM_MAX_KEYTERMS {
+                break;
+            }
+        }
+    }
+    terms
+}
 
 /// DeepgramProvider
 pub struct Deepgram {
@@ -292,12 +309,15 @@ impl Deepgram {
     /// transcribe(...): (text, confidence, True); the language is given when it resolves for the
     /// model (force_language), otherwise detected.
     pub fn transcribe(&self, languages: &Languages, wav: &[u8], language: &str, country: &str,
-                      force_language: bool) -> Result<(String, f64, bool), ApiError> {
+                      force_language: bool, hint_words: &[&str]) -> Result<(String, f64, bool), ApiError> {
         let resolved = if force_language { resolve_deepgram_language(languages, language, country, &self.model_languages) } else { None };
         let mut params = vec![("model", self.model.as_str())];
         match &resolved {
             Some(code) => params.push(("language", code)),
             None => params.push(("detect_language", "true")),
+        }
+        for term in deepgram_keyterms(&self.model, hint_words) {
+            params.push(("keyterm", term));
         }
         let url = format!("{DEEPGRAM_BASE_URL}/listen?{}", form_urlencode(&params));
         let headers = [("authorization", format!("Token {}", self.api_key)), ("content-type", "audio/wav".to_string())];
@@ -447,5 +467,38 @@ mod tests {
         for api in [api("not a url", "key"), api("http://127.0.0.1:9/v1", "bad\nkey")] {
             assert_eq!(api.transcribe(&languages, b"", "Japanese", "Japan", -0.8, 0.6, false), Err(SERVER_ERROR), "{}", api.base_url);
         }
+    }
+
+    #[test]
+    fn deepgram_sends_keyterms_only_for_nova3_up_to_limit() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = server.server_addr().to_ip().unwrap();
+        let urls = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let seen = urls.clone();
+        std::thread::spawn(move || {
+            for request in server.incoming_requests() {
+                seen.lock().unwrap().push(request.url().to_string());
+                let _ = request.respond(tiny_http::Response::from_string(
+                    r#"{"results":{"channels":[{"alternatives":[{"transcript":"도휘님","confidence":0.99}]}]}}"#,
+                ));
+            }
+        });
+        let http = Http::redirected(&format!("http://{addr}")).unwrap();
+        let languages = Languages::new(json!({"Korean": {"South Korea": {"Whisper": "ko", "Google": "ko-KR"}}}));
+        let nova3 = Deepgram { http: http.clone(), api_key: "k".into(), model: "nova-3".into(), model_languages: vec!["ko".into()] };
+        let (text, _, _) = nova3.transcribe(&languages, b"wav", "Korean", "South Korea", true, &["도휘님", " 눈님 ", "", "도휘님", "치짱님"]).unwrap();
+        assert_eq!(text, "도휘님");
+
+        let nova2 = Deepgram { http: http.clone(), api_key: "k".into(), model: "nova-2".into(), model_languages: vec!["ko".into()] };
+        nova2.transcribe(&languages, b"wav", "Korean", "South Korea", true, &["도휘님"]).unwrap();
+
+        let many: Vec<String> = (0..120).map(|i| format!("nick{i}")).collect();
+        let many_refs: Vec<&str> = many.iter().map(String::as_str).collect();
+        nova3.transcribe(&languages, b"wav", "Korean", "South Korea", true, &many_refs).unwrap();
+
+        let urls = urls.lock().unwrap();
+        assert!(urls[0].contains("model=nova-3&language=ko&keyterm=%EB%8F%84%ED%9C%98%EB%8B%98&keyterm=%EB%88%88%EB%8B%98&keyterm=%EC%B9%98%EC%A7%B1%EB%8B%98"), "{}", urls[0]);
+        assert!(!urls[1].contains("keyterm="), "{}", urls[1]);
+        assert_eq!(urls[2].matches("&keyterm=").count(), DEEPGRAM_MAX_KEYTERMS, "{}", urls[2]);
     }
 }

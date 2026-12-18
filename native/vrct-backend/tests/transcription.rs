@@ -127,7 +127,7 @@ fn transcription_apis_match_python() {
             "deepgram" => {
                 let langs = args["languages"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
                 let d = Deepgram { http: http.clone(), api_key: s("key"), model: s("model"), model_languages: langs };
-                triple(d.transcribe(&languages, &audio(), &s("language"), &s("country"), args["force_language"].as_bool().unwrap()))
+                triple(d.transcribe(&languages, &audio(), &s("language"), &s("country"), args["force_language"].as_bool().unwrap(), &[]))
             }
             "deepgram_check" => json!(asr::check_deepgram_key(&http, &s("key"))),
             "deepgram_models" => json!(asr::deepgram_models(&http, &s("key")).into_iter()

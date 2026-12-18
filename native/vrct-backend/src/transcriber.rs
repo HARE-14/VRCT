@@ -213,7 +213,7 @@ impl Transcriber {
             }
             Engine::Deepgram(dg) => {
                 let wav = audioop::wav(&at_16k()?, 16000, 2);
-                dg.transcribe(languages, &wav, language, country, force).map_err(api_error)
+                dg.transcribe(languages, &wav, language, country, force, hint_words).map_err(api_error)
             }
         }
     }

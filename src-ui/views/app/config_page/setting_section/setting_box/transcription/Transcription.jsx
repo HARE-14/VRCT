@@ -225,6 +225,7 @@ const TranscriptionEngine_Container = () => {
     const speaker = currentSpeakerTranscriptionEngine.data;
     const separate = chosen ?? (Boolean(mic) && Boolean(speaker) && mic !== speaker);
     const local = mic === "Whisper" || speaker === "Whisper";
+    const hints = local || mic === "Deepgram" || speaker === "Deepgram";
     const prefix = "config_page.transcription.separate_speaker_engine";
     const toggle = () => {
         // back to one engine: the speaker takes the microphone's
@@ -245,7 +246,11 @@ const TranscriptionEngine_Container = () => {
                     <LocalModel_Box />
                     <FallbackEngine_Box />
                     <TranscriptionComputeDevice_Box />
-                    <HintWordsBox />
+                </>
+            )}
+            {hints && <HintWordsBox />}
+            {local && (
+                <>
                     {mic === "Whisper" && <><MicAvgLogprobContainer /><MicNoSpeechProbContainer /></>}
                     {speaker === "Whisper" && <><SpeakerAvgLogprobContainer /><SpeakerNoSpeechProbContainer /></>}
                 </>

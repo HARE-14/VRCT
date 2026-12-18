@@ -38,7 +38,7 @@ export const SpeechConnection = ({ provider, label }) => {
                     list={list} state={model.state} is_disabled={!Object.keys(list).length}
                     selectFunction={({ selected_id }) => speech[`setSelected${base}Model`](selected_id)} />
             </SettingCard>
-            <p className={styles.warning}>{tr("api_warning")}</p>
+            <p className={styles.warning}>{tr(id === "Deepgram" ? "deepgram_warning" : "api_warning")}</p>
         </div>
     );
 };
