@@ -3,12 +3,10 @@ import styles from "./RightSideComponents.module.scss";
 import ForegroundSvg from "@images/foreground.svg?react";
 import MicSvg from "@images/mic.svg?react";
 import VrSvg from "@images/mui_head_mounted_device.svg?react";
-import RefreshSvg from "@images/refresh.svg?react";
 import HelpSvg from "@images/help.svg?react";
 
 import { useStore_OpenedQuickSetting } from "@store";
 import {
-    useSoftwareVersion,
     useIsOscAvailable,
 } from "@logics_common";
 
@@ -31,7 +29,6 @@ export const RightSideComponents = () => {
             <OpenForegroundQuickSetting />
             <OpenVrcMicMuteSyncQuickSetting />
             <OpenOverlayQuickSetting />
-            <SoftwareUpdateAvailableButton />
             <a
                 className={styles.help_and_info_button}
                 href={generateLocalizedDocumentUrl(currentUiLanguage.data).vrct_document_ui_guide_url}
@@ -97,20 +94,5 @@ const OpenVrcMicMuteSyncQuickSetting = () => {
             is_available={currentIsOscAvailable.data}
             onClickFunction={onClickFunction}
         />
-    );
-};
-
-const SoftwareUpdateAvailableButton = () => {
-    const { t } = useI18n();
-    const { currentLatestSoftwareVersionInfo } = useSoftwareVersion();
-    const { updateOpenedQuickSetting } = useStore_OpenedQuickSetting();
-
-    if (currentLatestSoftwareVersionInfo.data.is_update_available === false) return null;
-
-    return (
-        <button title={t("main_page.update_available")} aria-label={t("main_page.update_available")} className={styles.software_update_button} onClick={()=>updateOpenedQuickSetting("update_software")}>
-            <RefreshSvg className={styles.refresh_svg}/>
-            <p className={styles.software_update_label}>{t("main_page.update_available")}</p>
-        </button>
     );
 };
