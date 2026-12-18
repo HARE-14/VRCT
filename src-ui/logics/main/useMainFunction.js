@@ -9,6 +9,40 @@ import {
 } from "@store";
 import { useStdoutToPython } from "@useStdoutToPython";
 
+let audioCtx = null;
+
+const playMicSound = (isOn, type) => {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!audioCtx || audioCtx.state === "closed") {
+            audioCtx = new AudioCtx();
+        }
+        if (audioCtx.state === "suspended") {
+            audioCtx.resume();
+        }
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        const now = audioCtx.currentTime;
+        const baseFreq = type === "transcription_receive" ? 329.63 : 440;
+
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.setValueAtTime(baseFreq * (isOn ? 1.36 : 0.68), now + 0.1);
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(0.1, now + 0.02);
+        gain.gain.linearRampToValueAtTime(0, now + 0.2);
+
+        osc.start(now);
+        osc.stop(now + 0.2);
+    } catch (e) {
+        console.error("Audio play failed", e);
+    }
+};
+
 export const useMainFunction = () => {
     const appWindow = store.appWindow;
 
@@ -43,6 +77,9 @@ export const useMainFunction = () => {
     const createTogglePair = (pendingFn, updateFn, endpointName) => {
         const setFn = (to_enable) => {
             pendingFn();
+            if (endpointName !== "translation") {
+                playMicSound(to_enable, endpointName);
+            }
             if (to_enable) {
                 asyncStdoutToPython(`/set/enable/${endpointName}`);
             } else {
