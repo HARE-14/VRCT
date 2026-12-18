@@ -337,7 +337,8 @@ config_page:
     transcription:
         transcription_hint_words:
             label: "ヒント語"
-            desc: "フレンドの名前や用語を登録すると、Whisper や Deepgram（nova-3 系、最大 100 語）が認識しやすくなります。マイクとスピーカーで共通です。雑音が登録語として出るときは、語を減らすか VAD を有効にしてください。あいさつなどの普段の言葉は登録しないでください。その言葉が文字起こしから抜けることがあります。"
+            prereq: "AI音声認識（ローカル） / Deepgram"
+            desc: "フレンドの名前や用語を登録すると、Whisper や Deepgram（nova-3 系、最大 100 語・500 トークン以内）が認識しやすくなります。マイクとスピーカーで共通です。雑音が登録語として出るときは、語を減らすか VAD を有効にしてください。あいさつなどの普段の言葉は登録しないでください。その言葉が文字起こしから抜けることがあります。"
             placeholder: "語を入力（カンマで区切って複数追加）"
         section_label_mic: "マイク"
         section_label_speaker: "スピーカー"
@@ -397,7 +398,7 @@ config_page:
             api_model: "モデル"
             api_model_desc: "キーを保存すると、使えるモデルが一覧に表示されます。"
             api_warning: "API エンジンではヒント語は使われません。音声は接続先のサービスへ送信されます。"
-            deepgram_warning: "音声は Deepgram へ送信されます。ヒント語は nova-3 系モデルでのみ最大 100 語まで使われます。"
+            deepgram_warning: "音声は Deepgram へ送信されます。ヒント語は nova-3 系モデルでのみ最大 100 語・500 トークン以内で使われます。"
             label: "音声認識で使用するエンジン"
             side_label: "{{side}}の音声認識エンジン"
             sides:

@@ -36,7 +36,11 @@ const TAB_LABEL_KEYS = {
 // 親項目（前提条件）の依存関係
 const PREREQUISITES = {
     // shown while a side is on local transcription (required_label: a locale key)
-    ...Object.fromEntries(["transcription_hint_words", "local_transcription_model", "transcription_fallback_engine", "transcription_compute_device"]
+    transcription_hint_words: {
+        parent_id: "select_transcription_engine",
+        required_label: "config_page.transcription.transcription_hint_words.prereq",
+    },
+    ...Object.fromEntries(["local_transcription_model", "transcription_fallback_engine", "transcription_compute_device"]
         .map(key => [key, { parent_id: "select_transcription_engine", required_label: "config_page.transcription.select_transcription_engine.engines.Whisper" }])),
     // Translation services show one connection panel at a time; land on the cards when the panel is closed.
     ...Object.fromEntries([

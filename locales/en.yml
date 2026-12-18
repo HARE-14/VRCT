@@ -337,7 +337,8 @@ config_page:
     transcription:
         transcription_hint_words:
             label: "Hint words"
-            desc: "Give local Whisper or Deepgram (nova-3 models, up to 100 terms) names or terms to help recognize them on both mic and speaker audio. If noise is transcribed as a hint, shorten the list or enable VAD. Do not add everyday words such as greetings; they may be left out of the transcription."
+            prereq: "AI Speech Recognition (Local) / Deepgram"
+            desc: "Give local Whisper or Deepgram (nova-3 models, up to 100 terms / 500 tokens) names or terms to help recognize them on both mic and speaker audio. If noise is transcribed as a hint, shorten the list or enable VAD. Do not add everyday words such as greetings; they may be left out of the transcription."
             placeholder: "Enter words separated by commas"
         section_label_mic: "Mic"
         section_label_speaker: "Speaker"
@@ -397,7 +398,7 @@ config_page:
             api_model: "Model"
             api_model_desc: "Save the key to see the models this service offers."
             api_warning: "API engines ignore hint words and send audio to the selected service."
-            deepgram_warning: "Audio is sent to Deepgram. Hint words apply to nova-3 models (up to 100 terms)."
+            deepgram_warning: "Audio is sent to Deepgram. Hint words apply to nova-3 models (up to 100 terms / 500 tokens)."
             label: "Transcription Engine Used For Speech Recognition"
             side_label: "{{side}} recognition engine"
             sides:

@@ -280,18 +280,48 @@ pub const TRANSCRIPTION_MODEL_KEYWORDS: [&str; 2] = ["whisper", "transcribe"];
 
 const DEEPGRAM_BASE_URL: &str = "https://api.deepgram.com/v1";
 const DEEPGRAM_MAX_KEYTERMS: usize = 100;
+const DEEPGRAM_MAX_KEYTERM_TOKENS: usize = 500;
+
+fn estimate_keyterm_tokens(term: &str) -> usize {
+    let mut tokens = 1;
+    let mut ascii_run = 0usize;
+    for ch in term.chars() {
+        if ch.is_ascii_alphanumeric() {
+            ascii_run += 1;
+        } else {
+            if ascii_run > 0 {
+                tokens += ascii_run.div_ceil(3);
+                ascii_run = 0;
+            }
+            if !ch.is_whitespace() {
+                tokens += ch.len_utf8();
+            }
+        }
+    }
+    if ascii_run > 0 {
+        tokens += ascii_run.div_ceil(3);
+    }
+    tokens
+}
 
 fn deepgram_keyterms<'a>(model: &str, hint_words: &[&'a str]) -> Vec<&'a str> {
     if !model.to_ascii_lowercase().starts_with("nova-3") {
         return vec![];
     }
     let mut terms = vec![];
+    let mut tokens = 0usize;
     for word in hint_words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()) {
-        if !terms.contains(&word) {
-            terms.push(word);
-            if terms.len() == DEEPGRAM_MAX_KEYTERMS {
-                break;
-            }
+        if terms.contains(&word) {
+            continue;
+        }
+        let cost = estimate_keyterm_tokens(word);
+        if tokens + cost > DEEPGRAM_MAX_KEYTERM_TOKENS {
+            continue;
+        }
+        tokens += cost;
+        terms.push(word);
+        if terms.len() == DEEPGRAM_MAX_KEYTERMS {
+            break;
         }
     }
     terms
@@ -316,8 +346,12 @@ impl Deepgram {
             Some(code) => params.push(("language", code)),
             None => params.push(("detect_language", "true")),
         }
-        for term in deepgram_keyterms(&self.model, hint_words) {
+        let keyterms = deepgram_keyterms(&self.model, hint_words);
+        for term in &keyterms {
             params.push(("keyterm", term));
+        }
+        if !keyterms.is_empty() {
+            params.push(("redact_usage", "true"));
         }
         let url = format!("{DEEPGRAM_BASE_URL}/listen?{}", form_urlencode(&params));
         let headers = [("authorization", format!("Token {}", self.api_key)), ("content-type", "audio/wav".to_string())];
@@ -496,9 +530,23 @@ mod tests {
         let many_refs: Vec<&str> = many.iter().map(String::as_str).collect();
         nova3.transcribe(&languages, b"wav", "Korean", "South Korea", true, &many_refs).unwrap();
 
+        let long_ko: Vec<String> = (0..80).map(|i| format!("가나다라마바사{i}")).collect();
+        let long_refs: Vec<&str> = long_ko.iter().map(String::as_str).collect();
+        nova3.transcribe(&languages, b"wav", "Korean", "South Korea", true, &long_refs).unwrap();
+
+        let oversized = "도".repeat(200);
+        nova3.transcribe(&languages, b"wav", "Korean", "South Korea", true, &[oversized.as_str(), "도휘님"]).unwrap();
+        nova3.transcribe(&languages, b"wav", "Korean", "South Korea", true, &[]).unwrap();
+
         let urls = urls.lock().unwrap();
-        assert!(urls[0].contains("model=nova-3&language=ko&keyterm=%EB%8F%84%ED%9C%98%EB%8B%98&keyterm=%EB%88%88%EB%8B%98&keyterm=%EC%B9%98%EC%A7%B1%EB%8B%98"), "{}", urls[0]);
-        assert!(!urls[1].contains("keyterm="), "{}", urls[1]);
+        assert!(urls[0].contains("model=nova-3&language=ko&keyterm=%EB%8F%84%ED%9C%98%EB%8B%98&keyterm=%EB%88%88%EB%8B%98&keyterm=%EC%B9%98%EC%A7%B1%EB%8B%98&redact_usage=true"), "{}", urls[0]);
+        assert!(!urls[1].contains("keyterm=") && !urls[1].contains("redact_usage="), "{}", urls[1]);
         assert_eq!(urls[2].matches("&keyterm=").count(), DEEPGRAM_MAX_KEYTERMS, "{}", urls[2]);
+        assert!(urls[2].ends_with("&redact_usage=true"), "{}", urls[2]);
+        let long_count = urls[3].matches("&keyterm=").count();
+        assert!(long_count > 0 && long_count < 80, "expected token cap below 80, got {long_count}: {}", urls[3]);
+        assert!(urls[4].contains("&keyterm=%EB%8F%84%ED%9C%98%EB%8B%98&redact_usage=true"), "{}", urls[4]);
+        assert_eq!(urls[4].matches("&keyterm=").count(), 1, "{}", urls[4]);
+        assert!(!urls[5].contains("keyterm=") && !urls[5].contains("redact_usage="), "{}", urls[5]);
     }
 }
