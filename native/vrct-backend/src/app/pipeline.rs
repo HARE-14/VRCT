@@ -31,6 +31,7 @@ pub struct Spec {
     format: &'static str,
     overlay_direction: &'static str,
     overlay_small_log: bool,
+    overlay_large_log: bool,
     clipboard: bool,
     ws_type: &'static str,
     ws_src: &'static str,
@@ -43,20 +44,20 @@ pub struct Spec {
 
 pub const MIC: Spec = Spec { kind: "mic", word_filter: true, repeat: Some(true), input: true, own_from_your_language: true,
     feature_gate: Some("ENABLE_TRANSCRIPTION_SEND"), osc_gate: Some("SEND_MESSAGE_TO_VRC"), format: "SEND",
-    overlay_direction: "send", overlay_small_log: false, clipboard: true, ws_type: "SENT", ws_src: "SELECTED_YOUR_LANGUAGES",
+    overlay_direction: "send", overlay_small_log: false, overlay_large_log: true, clipboard: true, ws_type: "SENT", ws_src: "SELECTED_YOUR_LANGUAGES",
     ws_dst: "SELECTED_TARGET_LANGUAGES", logger_prefix: "[SENT]", push: Some("transcription_mic"), source: None };
 pub const SPEAKER: Spec = Spec { kind: "speaker", word_filter: true, repeat: Some(false), input: false, own_from_your_language: false,
     feature_gate: Some("ENABLE_TRANSCRIPTION_RECEIVE"), osc_gate: Some("SEND_RECEIVED_MESSAGE_TO_VRC"), format: "RECEIVED",
-    overlay_direction: "receive", overlay_small_log: true, clipboard: false, ws_type: "RECEIVED",
+    overlay_direction: "receive", overlay_small_log: true, overlay_large_log: false, clipboard: false, ws_type: "RECEIVED",
     ws_src: "SELECTED_TARGET_LANGUAGES", ws_dst: "SELECTED_YOUR_LANGUAGES", logger_prefix: "[RECEIVED]",
     push: Some("transcription_speaker"), source: None };
 pub const OCR: Spec = Spec { kind: "ocr", word_filter: true, repeat: None, input: false, own_from_your_language: false,
     feature_gate: Some("ENABLE_OCR_CAPTURE"), osc_gate: None, format: "RECEIVED", overlay_direction: "receive",
-    overlay_small_log: false, clipboard: false, ws_type: "RECEIVED", ws_src: "SELECTED_TARGET_LANGUAGES",
+    overlay_small_log: true, overlay_large_log: false, clipboard: false, ws_type: "RECEIVED", ws_src: "SELECTED_TARGET_LANGUAGES",
     ws_dst: "SELECTED_YOUR_LANGUAGES", logger_prefix: "[OCR]", push: Some("transcription_ocr"), source: Some("ocr") };
 pub const CHAT: Spec = Spec { kind: "chat", word_filter: false, repeat: None, input: true, own_from_your_language: true,
     feature_gate: None, osc_gate: Some("SEND_MESSAGE_TO_VRC"), format: "SEND", overlay_direction: "send",
-    overlay_small_log: false, clipboard: false, ws_type: "CHAT", ws_src: "SELECTED_YOUR_LANGUAGES",
+    overlay_small_log: false, overlay_large_log: true, clipboard: false, ws_type: "CHAT", ws_src: "SELECTED_YOUR_LANGUAGES",
     ws_dst: "SELECTED_TARGET_LANGUAGES", logger_prefix: "[CHAT]", push: None, source: None };
 
 fn tab(app: &App) -> String {
@@ -357,7 +358,7 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
             overlay::small_log(app, shown(only_translated, Some(message)), shown(only_translated, language), &translation, &of_tab(app, "SELECTED_YOUR_LANGUAGES"),
                                &translit_message, &translit_translation)?;
         }
-        if app.config.get_bool("OVERLAY_LARGE_LOG") && overlay::is_available(app) && (!only_translated || !translation.is_empty()) {
+        if spec.overlay_large_log && app.config.get_bool("OVERLAY_LARGE_LOG") && overlay::is_available(app) && (!only_translated || !translation.is_empty()) {
             let (own, list) = if spec.overlay_direction == "send" {
                 (your_language(app)["language"].as_str().map(String::from), of_tab(app, "SELECTED_TARGET_LANGUAGES"))
             } else {
@@ -836,5 +837,13 @@ mod tests {
         assert_eq!(summary["mic_translated"], 1);
         assert_eq!(summary["mic_asr_ms_p50"], 50.0);
         assert!(summary["mic_translate_ms_p50"].is_number());
+    }
+
+    #[test]
+    fn received_messages_target_small_log_and_sent_messages_target_large_log() {
+        assert!((!MIC.overlay_small_log, MIC.overlay_large_log) == (true, true));
+        assert!((!CHAT.overlay_small_log, CHAT.overlay_large_log) == (true, true));
+        assert!((SPEAKER.overlay_small_log, !SPEAKER.overlay_large_log) == (true, true));
+        assert!((OCR.overlay_small_log, !OCR.overlay_large_log) == (true, true));
     }
 }
