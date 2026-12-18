@@ -125,7 +125,12 @@ fn take_models(app: &App, api: Api, models: Models) -> Result<()> {
     push_list(app, api)?;
     let selected = app.config.get(&selected_name(api));
     if !names.iter().any(|n| json!(n) == selected) {
-        app.config.set(&selected_name(api), json!(names[0]))?;
+        let default = if api == Api::Deepgram {
+            names.iter().find(|n| ***n == "nova-3-general").unwrap_or(&names[0])
+        } else {
+            &names[0]
+        };
+        app.config.set(&selected_name(api), json!(default))?;
     }
     push_selected(app, api)
 }

@@ -389,7 +389,7 @@ pub fn check_deepgram_key(http: &Http, api_key: &str) -> bool {
     http.get(&format!("{DEEPGRAM_BASE_URL}/models"), &headers, Some(HTTP_TIMEOUT)).is_ok_and(|r| r.status().as_u16() == 200)
 }
 
-/// getAvailableDeepgramModelsDetailed: the batch-capable STT models (name, languages), by name
+/// getAvailableDeepgramModelsDetailed: the batch-capable STT models (canonical_name, merged languages), by name
 pub fn deepgram_models(http: &Http, api_key: &str) -> Vec<(String, Vec<String>)> {
     let headers = [("authorization", format!("Token {api_key}"))];
     let Ok(response) = http.get(&format!("{DEEPGRAM_BASE_URL}/models"), &headers, Some(HTTP_TIMEOUT)) else { return vec![] };
@@ -397,20 +397,29 @@ pub fn deepgram_models(http: &Http, api_key: &str) -> Vec<(String, Vec<String>)>
         return vec![];
     }
     let Ok(body) = response.json::<Value>() else { return vec![] };
-    let mut seen = std::collections::HashSet::new();
-    let mut result = vec![];
+    let mut by_name: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
     for m in body.get("stt").and_then(Value::as_array).into_iter().flatten() {
-        let name = m.get("name").and_then(Value::as_str).unwrap_or("");
-        if name.is_empty() || m.get("batch") != Some(&json!(true)) || !seen.insert(name.to_string()) {
+        if m.get("batch") != Some(&json!(true)) {
             continue;
         }
-        let langs = m.get("languages").and_then(Value::as_array).map(|l| {
-            l.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect()
-        }).unwrap_or_default();
-        result.push((name.to_string(), langs));
+        let name = m.get("canonical_name").and_then(Value::as_str).filter(|s| !s.is_empty())
+            .or_else(|| m.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()))
+            .unwrap_or("");
+        if name.is_empty() {
+            continue;
+        }
+        let langs = by_name.entry(name.to_string()).or_default();
+        for code in m.get("languages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            if !code.is_empty() && !langs.iter().any(|existing| existing == code) {
+                langs.push(code.to_string());
+            }
+        }
     }
-    result.sort_by(|a, b| a.0.cmp(&b.0));
-    result
+    by_name.into_iter().collect()
+}
+
+pub fn preferred_deepgram_model(models: &[String]) -> Option<&String> {
+    models.iter().find(|m| *m == "nova-3-general").or_else(|| models.first())
 }
 
 /// resolveDeepgramLanguageCode: the model's own code for the language (Google's regional code
@@ -548,5 +557,31 @@ mod tests {
         assert!(urls[4].contains("&keyterm=%EB%8F%84%ED%9C%98%EB%8B%98&redact_usage=true"), "{}", urls[4]);
         assert_eq!(urls[4].matches("&keyterm=").count(), 1, "{}", urls[4]);
         assert!(!urls[5].contains("keyterm=") && !urls[5].contains("redact_usage="), "{}", urls[5]);
+    }
+
+    #[test]
+    fn deepgram_models_uses_canonical_name_and_merges_languages() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = server.server_addr().to_ip().unwrap();
+        std::thread::spawn(move || {
+            for request in server.incoming_requests() {
+                let _ = request.respond(tiny_http::Response::from_string(r#"{"stt":[
+                    {"name":"general","canonical_name":"nova-3-general","batch":true,"languages":["en","en-US"]},
+                    {"name":"general","canonical_name":"nova-3-general","batch":true,"languages":["ko","ko-KR"]},
+                    {"name":"general","canonical_name":"nova-3-general","batch":false,"languages":["fr"]},
+                    {"name":"2-atc","canonical_name":"nova-2-atc","batch":true,"languages":["en"]},
+                    {"name":"legacy-only","batch":true,"languages":["ja"]}
+                ]}"#));
+            }
+        });
+        let http = Http::redirected(&format!("http://{addr}")).unwrap();
+        let models = deepgram_models(&http, "k");
+        assert_eq!(models, vec![
+            ("legacy-only".into(), vec!["ja".into()]),
+            ("nova-2-atc".into(), vec!["en".into()]),
+            ("nova-3-general".into(), vec!["en".into(), "en-US".into(), "ko".into(), "ko-KR".into()]),
+        ]);
+        let names: Vec<String> = models.iter().map(|(n, _)| n.clone()).collect();
+        assert_eq!(preferred_deepgram_model(&names).map(String::as_str), Some("nova-3-general"));
     }
 }

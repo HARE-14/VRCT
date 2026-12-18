@@ -135,6 +135,11 @@ fn pick(app: &App, x: &str, models: &[String]) -> Result<String> {
     if let Some(s) = selected.as_str().filter(|s| models.iter().any(|m| m == s)) {
         return Ok(s.to_string());
     }
+    if x == "DEEPGRAM" {
+        if let Some(preferred) = asr::preferred_deepgram_model(models) {
+            return Ok(preferred.clone());
+        }
+    }
     models.first().cloned().ok_or_else(|| anyhow!("IndexError: list index out of range"))
 }
 
