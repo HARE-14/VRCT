@@ -1023,6 +1023,7 @@ impl<'s> Run<'s> {
         w.sizes[index].image = Some(image);
         let opacity = w.sizes[index].settings.opacity;
         self.set_alpha(index, opacity);
+        w.sizes[index].fade_ratio = 1.0;
         w.sizes[index].last_update = Instant::now();
     }
 

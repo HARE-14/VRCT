@@ -547,6 +547,26 @@ fn a_faded_log_is_not_pointed_at_nor_grabbed() {
     assert_eq!(alpha(&r), 0.0);
 }
 
+#[test]
+fn a_new_image_after_fadeout_restores_pointing_and_grabbing_immediately() {
+    let mut r = room_log();
+    let i = r.index("small");
+    r.w.sizes[i].settings.fadeout_duration = 1.0;
+    r.w.sizes[i].settings.display_duration = 5.0;
+    r.w.sizes[i].last_update = Instant::now() - Duration::from_secs(10);
+    r.run.update(&mut r.w, i);
+    assert_eq!(r.w.sizes[i].fade_ratio, 0.0);
+
+    r.draw("small", 400, 200);
+    assert_eq!(r.w.sizes[i].fade_ratio, 1.0);
+    r.hand(RIGHT, aiming(HAND_AT, LOG_AT));
+    r.frame(0);
+    assert!(r.shown("VRCT_pointer_dot"));
+    r.buttons(RIGHT, GRIP);
+    r.frame(20);
+    assert_eq!(r.grabbed(), Some(i));
+}
+
 // The VR UI: the log window fixed in the room, the launcher on the left wrist, the VR view
 // captured once (its size known, the layout applied) and the intro over
 
