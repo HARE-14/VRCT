@@ -241,6 +241,32 @@ pub fn format_message(app: &App, format: &str, translation: &[String], message: 
 
 // --------------------------------------------------------------------------------- pipeline
 
+pub(super) fn without_sentence_periods(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.trim_end().chars().peekable();
+    while let Some(ch) = chars.next() {
+        if !matches!(ch, '.' | '。' | '．') {
+            out.push(ch);
+            continue;
+        }
+        let mut repeated = false;
+        while chars.next_if(|c| matches!(c, '.' | '。' | '．')).is_some() {
+            repeated = true;
+        }
+        let Some(&next) = chars.peek() else { break };
+        if next.is_whitespace() || "!?！？,，、;；:：\"'”’)]}）】」』".contains(next) {
+            continue;
+        }
+        if !repeated && (ch == '.' || (ch == '．' && next.is_numeric())) {
+            out.push(ch);
+        } else if !out.is_empty() && !out.ends_with(char::is_whitespace) {
+            out.push(' ');
+        }
+    }
+    out.truncate(out.trim_end().len());
+    out
+}
+
 fn detect_repeat(app: &App, send: bool, message: &str) -> bool {
     let previous = if send { &app.model.previous_send_message } else { &app.model.previous_receive_message };
     let mut previous = previous.lock().unwrap();
@@ -254,6 +280,13 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
                -> Result<Option<Value>> {
     if spec.word_filter && !app.model.keywords.lock().unwrap().extract(message).is_empty() {
         app.run(200, "word_filter", json!({"message": format!("Detected by word filter: {message}")}))?;
+        return Ok(None);
+    }
+    let spoken = matches!(spec.kind, "mic" | "speaker");
+    let original = message;
+    let cleaned = spoken.then(|| without_sentence_periods(message));
+    let message = cleaned.as_deref().unwrap_or(message);
+    if spoken && message.is_empty() {
         return Ok(None);
     }
     if spec.repeat.is_some_and(|send| detect_repeat(app, send, message)) {
@@ -272,10 +305,14 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
         let offline = engine == "CTranslate2";
         let ct2_primary = offline && app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
         let ct2_weight = ct2_primary.then(|| app.config.get_str("CTRANSLATE2_WEIGHT_TYPE"));
-        let results = translate(app, &engine, spec.input, message, language);
+        let results = translate(app, &engine, spec.input, original, language);
         translated = results.iter().any(|r| matches!(r, Translation::Text(_)));
         let failed = results.iter().any(|r| matches!(r, Translation::Failed(_)));
         translation = results.into_iter().map(|r| match r {
+            Translation::Text(text) if spoken => {
+                let cleaned = without_sentence_periods(&text);
+                if cleaned.is_empty() { message.to_owned() } else { cleaned }
+            }
             Translation::Text(text) => text,
             _ => message.to_owned(),
         }).collect();
@@ -726,6 +763,60 @@ mod tests {
         assert_eq!(r.chatbox(), Vec::<String>::new());
         // the chat box has no word filter
         assert!(r.process(&CHAT, "this is secret", None).is_some());
+    }
+
+    #[test]
+    fn spoken_periods_preserve_numbers_links_and_expressive_punctuation() {
+        for (input, output) in [
+            ("안녕하세요. 반가워요.  ", "안녕하세요 반가워요"),
+            ("진짜?! 좋아!?", "진짜?! 좋아!?"),
+            ("그래... 왜?.", "그래 왜?"),
+            ("「こんにちは。」元気？", "「こんにちは」元気？"),
+            ("はい。行こう！", "はい 行こう！"),
+            ("VRCT 4.0.0, 3.5초. ３．５秒．", "VRCT 4.0.0, 3.5초 ３．５秒"),
+            ("vrchat.com과 a.b@example.com.", "vrchat.com과 a.b@example.com"),
+            ("... 。", ""),
+        ] {
+            assert_eq!(without_sentence_periods(input), output, "{input}");
+        }
+    }
+
+    #[test]
+    fn speech_and_translations_reach_the_ui_and_chatbox_without_periods() {
+        let r = rig();
+        r.set("ENABLE_TRANSCRIPTION_SEND", json!(true));
+        r.set("ENABLE_TRANSCRIPTION_RECEIVE", json!(true));
+        r.set("SEND_RECEIVED_MESSAGE_TO_VRC", json!(true));
+        r.fake(|_, _, text| match text {
+            "안녕. 잘 지냈어?" => Translation::Text("Hi. How are you?".into()),
+            "Good night." => Translation::Text("おやすみ。".into()),
+            _ => panic!("unexpected translation input: {text}"),
+        });
+        r.process(&MIC, "...", None);
+        r.process(&MIC, "안녕. 잘 지냈어?", None);
+        r.process(&MIC, "안녕 잘 지냈어?", None);
+        r.process(&SPEAKER, "Good night.", Some("English"));
+        let pushes = r.pushes();
+        assert_eq!(pushes.len(), 2);
+        assert_eq!(pushes[0].1["original"]["message"], "안녕 잘 지냈어?");
+        assert_eq!(pushes[0].1["translations"][0]["message"], "Hi How are you?");
+        assert_eq!(pushes[1].1["original"]["message"], "Good night");
+        assert_eq!(pushes[1].1["translations"][0]["message"], "おやすみ");
+        assert_eq!(r.chatbox(), ["안녕 잘 지냈어?\nHi How are you?", "Good night\nおやすみ"]);
+    }
+
+    #[test]
+    fn typed_chat_and_ocr_keep_periods() {
+        let r = rig();
+        r.fake(|_, _, _| Translation::Text("Text.".into()));
+        let chat = r.process(&CHAT, "A.", None).unwrap();
+        r.set("ENABLE_OCR_CAPTURE", json!(true));
+        r.process(&OCR, "A.", Some("English"));
+        let pushes = r.pushes();
+        for result in [&chat, &pushes[0].1] {
+            assert_eq!(result["original"]["message"], "A.");
+            assert_eq!(result["translations"][0]["message"], "Text.");
+        }
     }
 
     #[test]

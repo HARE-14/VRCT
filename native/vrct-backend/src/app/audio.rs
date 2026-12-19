@@ -620,7 +620,10 @@ fn handle_transcript(app: &App, kind: Kind, event: Event) -> Result<()> {
         Event::NoDevice => app.run_error("error_device", if kind == Kind::Mic { "DEVICE_NO_MIC" } else { "DEVICE_NO_SPEAKER" }, Value::Null),
         // the VR keyboard's microphone: what was heard goes into its text, to be sent from there
         Event::Text(t, _) if !t.text.is_empty() && kind == Kind::Mic && super::keyboard::keyboard_dictating(app) => {
-            super::keyboard::dictated(app, &t.text);
+            let text = pipeline::without_sentence_periods(&t.text);
+            if !text.is_empty() {
+                super::keyboard::dictated(app, &text);
+            }
             Ok(())
         }
         Event::Text(t, _) if !t.text.is_empty() => {
