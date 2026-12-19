@@ -338,7 +338,7 @@ config_page:
         transcription_hint_words:
             label: "提示詞"
             prereq: "AI 語音辨識（本機） / Deepgram"
-            desc: "可為本機 Whisper、Qwen3-ASR 或 Deepgram（nova-3 系列，最多 100 個詞且 500 個權杖以內）加入人名或術語，幫助辨識麥克風和喇叭的語音。Cohere 不支援提示詞。若雜音被辨識為提示詞，請減少提示詞或啟用 VAD。請勿加入問候語等日常用語，否則這些詞可能會從轉寫結果中漏掉。"
+            desc: "可為本機 Whisper 或 Deepgram（nova-3 系列，最多 100 個詞且 500 個權杖以內）加入人名或術語，幫助辨識麥克風和喇叭的語音。若雜音被辨識為提示詞，請減少提示詞或啟用 VAD。請勿加入問候語等日常用語，否則這些詞可能會從轉寫結果中漏掉。"
             placeholder: "輸入詞語，以逗號分隔多個詞"
         section_label_mic: "麥克風"
         section_label_speaker: "喇叭"

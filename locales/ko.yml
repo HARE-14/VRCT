@@ -338,7 +338,7 @@ config_page:
         transcription_hint_words:
             label: "힌트 단어"
             prereq: "AI 음성 인식(로컬) / Deepgram"
-            desc: "로컬 Whisper, Qwen3-ASR, Deepgram(nova-3 계열, 최대 100개·500토큰)에서 이름과 용어를 더 잘 인식하도록 등록하세요. Cohere에는 적용되지 않습니다. 마이크와 스피커에 함께 적용됩니다. 잡음이 등록한 단어로 인식되면 단어 수를 줄이거나 VAD를 켜세요. 인사말 같은 일상적인 말은 등록하지 마세요. 그 말이 받아쓰기에서 빠질 수 있습니다."
+            desc: "로컬 Whisper와 Deepgram(nova-3 계열, 최대 100개·500토큰 이내)이 이름과 용어를 더 잘 인식하도록 등록하세요. 마이크와 스피커에 함께 적용됩니다. 잡음이 등록한 단어로 인식되면 단어 수를 줄이거나 VAD를 켜세요. 인사말 같은 일상적인 말은 등록하지 마세요. 그 말이 받아쓰기에서 빠질 수 있습니다."
             placeholder: "쉼표로 구분해 단어 입력"
         section_label_mic: "마이크"
         section_label_speaker: "스피커"
