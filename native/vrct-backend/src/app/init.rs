@@ -41,72 +41,30 @@ fn download_in_background(app: &App, kind: &'static str, weight_type: String) ->
     rx
 }
 
-/// (a download ran, it was cancelled)
-fn wait_download(rx: Option<mpsc::Receiver<Outcome>>, title: &str) -> (bool, bool) {
-    let Some(rx) = rx else { return (false, false) };
-    match rx.recv_timeout(WEIGHT_DOWNLOAD_WAIT) {
-        Ok(outcome) => (true, outcome == Outcome::Cancelled),
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            ipc::log(format!("{title} weight download did not finish within {}s; continuing initialization without waiting \
-                              further (download continues in the background)", WEIGHT_DOWNLOAD_WAIT.as_secs()));
-            (true, false)
-        }
-        Err(mpsc::RecvTimeoutError::Disconnected) => (true, false),
-    }
-}
-
-/// The weights: downloaded when missing (online), then checked; a weight still missing is
-/// downloaded once more (not one whose download was cancelled). Returns (CTranslate2, Whisper) available.
 fn prepare_weights(app: &App, online: bool) -> (bool, bool) {
-    let needs_ct2 = || app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
-    let ct2_type = || app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
-    let whisper_type = || app.config.get_str("WHISPER_WEIGHT_TYPE");
-    let (mut ct2_pre, mut whisper_pre) = (None, None);
-    let (mut ct2_cancelled, mut whisper_cancelled) = (false, false);
-    if online {
-        // the weight folders' names before v3.6 are not renamed any more (only v3.6.x is supported)
-        if needs_ct2() {
-            ipc::log("Download CTranslate2 Model Weight");
-            ct2_pre = Some(ctranslate2_weight_ok(app, &ct2_type()));
-        }
-        let ct2_job = (ct2_pre == Some(false)).then(|| download_in_background(app, "ctranslate2", ct2_type()));
-        ipc::log("Download Whisper Model Weight");
-        whisper_pre = Some(whisper_weight_ok(app, &whisper_type()));
-        let whisper_job = (whisper_pre == Some(false)).then(|| download_in_background(app, "whisper", whisper_type()));
-        // a download changes the answer: checked again below
-        let ran;
-        (ran, ct2_cancelled) = wait_download(ct2_job, "CTranslate2");
-        if ran {
-            ct2_pre = None;
-        }
-        let ran;
-        (ran, whisper_cancelled) = wait_download(whisper_job, "Whisper");
-        if ran {
-            whisper_pre = None;
-        }
+    let whisper = whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE"));
+    if !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty() {
+        return (false, whisper);
     }
-    let (mut ct2, mut whisper) = std::thread::scope(|s| {
-        let c = s.spawn(|| needs_ct2() && (ct2_pre == Some(true) || ctranslate2_weight_ok(app, &ct2_type())));
-        let w = s.spawn(|| whisper_pre == Some(true) || whisper_weight_ok(app, &whisper_type()));
-        (c.join().unwrap_or(false), w.join().unwrap_or(false))
-    });
-    // the retry: also when the first one is still running past WEIGHT_DOWNLOAD_WAIT, where
-    // download_weight only answers Done (that one goes on and tells its end by push, and a cancel the
-    // user asked for meanwhile stands: the retry does not take it back); never after a cancel
-    if online && !(ct2 && whisper) {
-        if needs_ct2() && !ct2 && !ct2_cancelled {
+    let weight = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
+    let mut ct2 = ctranslate2_weight_ok(app, &weight);
+    if online && !ct2 {
+        let job = download_in_background(app, "ctranslate2", weight.clone());
+        let cancelled = match job.recv_timeout(WEIGHT_DOWNLOAD_WAIT) {
+            Ok(outcome) => outcome == Outcome::Cancelled,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                ipc::log(format!("CTranslate2 weight download did not finish within {}s; continuing initialization without waiting \
+                                  further (download continues in the background)", WEIGHT_DOWNLOAD_WAIT.as_secs()));
+                false
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => false,
+        };
+        ct2 = ctranslate2_weight_ok(app, &weight);
+        if !ct2 && !cancelled {
             ipc::log("CTranslate2 weight unavailable after first download; retrying once");
-            features::download_weight(app, "ctranslate2", &ct2_type(), true);
+            features::download_weight(app, "ctranslate2", &weight, true);
+            ct2 = ctranslate2_weight_ok(app, &weight);
         }
-        if !whisper && !whisper_cancelled {
-            ipc::log("Whisper weight unavailable after first download; retrying once");
-            features::download_weight(app, "whisper", &whisper_type(), true);
-        }
-        (ct2, whisper) = std::thread::scope(|s| {
-            let c = s.spawn(|| needs_ct2() && (ct2 || ctranslate2_weight_ok(app, &ct2_type())));
-            let w = s.spawn(|| whisper || whisper_weight_ok(app, &whisper_type()));
-            (c.join().unwrap_or(false), w.join().unwrap_or(false))
-        });
     }
     (ct2, whisper)
 }
@@ -228,7 +186,7 @@ fn check_translation_engine(app: &App, engine: &str, ct2: bool, online: bool) ->
     Ok(f)
 }
 
-fn check_transcription_engine(app: &App, engine: &str, whisper: bool, online: bool) -> Result<Found> {
+fn check_transcription_engine(app: &App, engine: &str, local_asr: bool, online: bool) -> Result<Found> {
     let mut f = Found::default();
     let http = &app.model.http;
     let key = key_of(app, "TRANSCRIPTION_AUTH_KEYS", engine).filter(|k| !k.is_empty());
@@ -251,7 +209,7 @@ fn check_transcription_engine(app: &App, engine: &str, whisper: bool, online: bo
         }
     };
     match engine {
-        "Whisper" => f.status = whisper,
+        "Whisper" => f.status = local_asr,
         "Groq_Whisper" | "OpenAI_Whisper" => {
             if let Some(key) = key {
                 let (url, x) = if engine == "Groq_Whisper" {
@@ -359,10 +317,10 @@ fn init_translation_engines(app: &App, ct2: bool, online: bool) {
     ipc::log(format!("Translation Engine Status Init completed ({:.2}s)", started.elapsed().as_secs_f64()));
 }
 
-fn init_transcription_engines(app: &App, whisper: bool, online: bool) {
+fn init_transcription_engines(app: &App, local_asr: bool, online: bool) {
     ipc::log("Init Transcription Engine Status");
     let started = Instant::now();
-    let check = |engine: &str| check_transcription_engine(app, engine, whisper, online);
+    let check = |engine: &str| check_transcription_engine(app, engine, local_asr, online);
     let (engines, mut results) = check_all(app, "SELECTABLE_TRANSCRIPTION_ENGINE_LIST", &check, "transcription engine ");
     for engine in &engines {
         let Some((f, elapsed)) = results.remove(engine) else { continue };
@@ -479,10 +437,13 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     } else {
         llama_installed
     };
-    app.run(200, "enable_ai_models", json!(local_available && whisper))?;
+    app.run(200, "enable_ai_models", json!(local_available))?;
 
     init_translation_engines(app, ct2, online);
-    init_transcription_engines(app, whisper, online);
+    update_weight_dict(app, "SELECTABLE_SPEECH_WEIGHT_TYPE_DICT", "", false, &|t| speech_weight_ok(app, t));
+    let local_asr = whisper || app.config.get("SELECTABLE_SPEECH_WEIGHT_TYPE_DICT").as_object()
+        .is_some_and(|models| models.values().any(|v| v == true));
+    init_transcription_engines(app, local_asr, online);
     progress(app, 2)?;
 
     ipc::log("Set Translation Engine");
@@ -494,8 +455,6 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     update_weight_dict(app, "SELECTABLE_WHISPER_WEIGHT_TYPE_DICT", &app.config.get_str("WHISPER_WEIGHT_TYPE"), whisper,
                        &|t| whisper_weight_ok(app, t));
     update_transcription_engine(app, &[])?;
-    // speech.cpp models: only checked, never downloaded here
-    update_weight_dict(app, "SELECTABLE_SPEECH_WEIGHT_TYPE_DICT", "", false, &|t| speech_weight_ok(app, t));
 
     progress(app, 3)?;
 
@@ -696,6 +655,8 @@ mod tests {
         });
         let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
         app.config.set("SELECTED_LLAMA_MODEL", json!("hy-mt3-1.8b")).unwrap();
+        assert_eq!(prepare_weights(&app, true), (false, false));
+        assert!(!app.config.env().path_local.join("weights/whisper").exists());
         let whisper = app.config.env().path_local.join("weights/whisper").join(app.config.get_str("WHISPER_WEIGHT_TYPE"));
         std::fs::create_dir_all(&whisper).unwrap();
         std::fs::write(whisper.join("model.bin"), b"test").unwrap();
@@ -724,8 +685,8 @@ mod tests {
         assert_eq!(prepare_weights(&app, true), (false, false));
         let printed = serde_json::to_string(&ipc::take_printed()).unwrap();
         assert!(!printed.contains("retrying once"), "{printed}");
-        // one request a model at most (the other may be stopped before its first)
-        assert!(requests.load(std::sync::atomic::Ordering::SeqCst) <= 2);
+        assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(!app.config.env().path_local.join("weights/whisper").exists());
         assert!(app.model.downloads.lock().unwrap().is_empty());
     }
 
