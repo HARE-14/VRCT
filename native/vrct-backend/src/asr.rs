@@ -195,6 +195,12 @@ impl WhisperApi {
     #[allow(clippy::too_many_arguments)]
     pub fn transcribe(&self, languages: &Languages, wav: &[u8], language: &str, country: &str, avg_logprob: f64,
                       no_speech_prob: f64, force_language: bool) -> Result<(String, f64, bool), ApiError> {
+        self.transcribe_with_hints(languages, wav, language, country, avg_logprob, no_speech_prob, force_language, &[])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn transcribe_with_hints(&self, languages: &Languages, wav: &[u8], language: &str, country: &str, avg_logprob: f64,
+                                 no_speech_prob: f64, force_language: bool, hint_words: &[&str]) -> Result<(String, f64, bool), ApiError> {
         // ponytail: Python raises KeyError here (outside its try) for a language missing from the
         // table; VRCT only offers languages that are in it
         let force_language = force_language || self.takes_language;
@@ -206,6 +212,9 @@ impl WhisperApi {
         };
         let base = if self.base_url.is_empty() { openai::DEFAULT_BASE_URL } else { &self.base_url };
         let headers = [("accept", "application/json".to_string()), ("authorization", format!("Bearer {}", self.api_key))];
+        let prompt = (self.minimal_request && self.model.starts_with("Qwen3-ASR-"))
+            .then(|| hint_words.iter().map(|word| word.trim()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(", "))
+            .filter(|text| !text.is_empty());
         let form = || {
             let mut form = Form::new();
             if !(self.minimal_request && self.model.is_empty()) {
@@ -213,6 +222,9 @@ impl WhisperApi {
             }
             if let Some(l) = &source_language {
                 form = form.text("language", l.clone());
+            }
+            if let Some(text) = &prompt {
+                form = form.text("prompt", text.clone());
             }
             let file = Part::bytes(wav.to_vec()).file_name("audio.wav").mime_str("audio/wav").unwrap();
             form = form.text("response_format", "verbose_json");
@@ -487,6 +499,21 @@ mod tests {
         let (text, _, definitive) = api(true).transcribe(&languages, b"wav", "English", "United States", -1.0, 0.6, false).unwrap();
         assert_eq!((text.as_str(), definitive), ("hi", true));
         api(false).transcribe(&languages, b"wav", "English", "United States", -1.0, 0.6, false).unwrap();
+        for id in ["qwen3-asr-1.7b", "qwen3-asr-0.6b", "cohere-transcribe-2.0", "cohere-transcribe-2.0-q4k", "cohere-transcribe-2.0-nano"] {
+            let mut local = api(true);
+            local.model = crate::weights::speech_model(id).unwrap().speech_name.clone().unwrap();
+            let send = |client: &WhisperApi, hints: &[&str]| {
+                client.transcribe_with_hints(&languages, b"wav", "English", "United States", -1.0, 0.6, false, hints).unwrap();
+                bodies.lock().unwrap().last().unwrap().clone()
+            };
+            let hints = [" 브챗 ", "", "트래커"];
+            let body = send(&local, &hints);
+            assert_eq!(body.contains("name=\"prompt\""), id.starts_with("qwen3-"), "{id}");
+            assert_eq!(body.contains("브챗, 트래커"), id.starts_with("qwen3-"), "{id}");
+            assert!(!send(&local, &[" "]).contains("name=\"prompt\""));
+            local.minimal_request = false;
+            assert!(!send(&local, &hints).contains("name=\"prompt\""));
+        }
         let bodies = bodies.lock().unwrap();
         let field = |b: &str| b.split("name=\"language\"").nth(1).is_some_and(|rest| rest.trim_start().lines().next() == Some("en"));
         assert!(field(&bodies[0]) && bodies[0].contains("name=\"model\"") && !bodies[0].contains("temperature"), "{}", bodies[0]);

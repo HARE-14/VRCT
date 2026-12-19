@@ -338,7 +338,7 @@ config_page:
         transcription_hint_words:
             label: "Hint words"
             prereq: "AI Speech Recognition (Local) / Deepgram"
-            desc: "Give local Whisper or Deepgram (nova-3 models, up to 100 terms / 500 tokens) names or terms to help recognize them on both mic and speaker audio. If noise is transcribed as a hint, shorten the list or enable VAD. Do not add everyday words such as greetings; they may be left out of the transcription."
+            desc: "Add names and terms for local Whisper, Qwen3-ASR and Deepgram (nova-3 models, up to 100 terms and 500 tokens). Hints apply to both mic and speaker audio. Cohere does not use hints. If noise is transcribed as a hint, shorten the list or enable VAD. Do not add everyday words such as greetings; they may be left out of the transcription."
             placeholder: "Enter words separated by commas"
         section_label_mic: "Mic"
         section_label_speaker: "Speaker"

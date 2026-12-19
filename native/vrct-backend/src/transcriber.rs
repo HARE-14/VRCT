@@ -174,7 +174,7 @@ impl Transcriber {
                     Err(Some(reason)) => return Err(AsrError::Fatal(format!("speech.cpp: {reason}"))),
                 };
                 let wav = audioop::wav(&at_16k()?, 16000, 2);
-                let heard = api.transcribe(languages, &wav, language, country, avg_logprob, no_speech_prob, false);
+                let heard = api.transcribe_with_hints(languages, &wav, language, country, avg_logprob, no_speech_prob, false, hint_words);
                 server.done(&api, heard.as_ref().err());
                 heard.map_err(api_error)
             }
