@@ -102,6 +102,38 @@ fn ignore_text_scale<R: Runtime>(window: &tauri::WebviewWindow<R>, scale: f64) {
     let _ = (window, scale);
 }
 
+#[cfg(windows)]
+fn title_untitled_windows(title: &str) {
+    use windows::core::{BOOL, HSTRING};
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, SetWindowTextW,
+    };
+
+    unsafe extern "system" fn collect(hwnd: HWND, untitled: LPARAM) -> BOOL {
+        let mut pid = 0;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == std::process::id() && IsWindowVisible(hwnd).as_bool() && GetWindowTextLengthW(hwnd) == 0 {
+                (*(untitled.0 as *mut Vec<HWND>)).push(hwnd);
+            }
+        }
+        true.into()
+    }
+
+    let mut untitled = Vec::<HWND>::new();
+    if let Err(error) = unsafe { EnumWindows(Some(collect), LPARAM(&mut untitled as *mut Vec<HWND> as isize)) } {
+        startup_log(&format!("Untitled windows could not be listed: {error}"));
+        return;
+    }
+    let title = HSTRING::from(title);
+    for hwnd in untitled {
+        if let Err(error) = unsafe { SetWindowTextW(hwnd, &title) } {
+            startup_log(&format!("Untitled window could not be titled: {error}"));
+        }
+    }
+}
+
 fn startup_log_path(executable_path: &Path) -> PathBuf {
     executable_path
         .parent()
@@ -165,7 +197,14 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![get_font_list, set_vr_panel_window])
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!())
+        .map(|app| {
+            #[cfg(windows)]
+            if let Some(main) = app.config().app.windows.first() {
+                title_untitled_windows(&main.title);
+            }
+            app.run(|_, _| {});
+        });
     match result {
         Ok(()) => startup_log("VRCT event loop ended"),
         Err(error) => {
